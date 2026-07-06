@@ -1,0 +1,102 @@
+{
+    "model_id": "mobilesam",
+    "model_name": "MobileSam",
+    "runtime": "precompiled_qnn_onnx",
+    "precision": "float",
+    "tool_versions": {
+        "qairt": "2.45.0.260326154327"
+    },
+    "model_files": {
+        "encoder.onnx": {
+            "inputs": {
+                "image": {
+                    "shape": [
+                        1,
+                        1024,
+                        1024,
+                        3
+                    ],
+                    "dtype": "float32",
+                    "io_type": "image",
+                    "image_metadata": {},
+                    "value_range": [
+                        0.0,
+                        1.0
+                    ]
+                }
+            },
+            "outputs": {
+                "image_embeddings": {
+                    "shape": [
+                        1,
+                        64,
+                        64,
+                        256
+                    ],
+                    "dtype": "float32"
+                }
+            }
+        },
+        "decoder.onnx": {
+            "inputs": {
+                "image_embeddings": {
+                    "shape": [
+                        1,
+                        64,
+                        64,
+                        256
+                    ],
+                    "dtype": "float32"
+                },
+                "point_coords": {
+                    "shape": [
+                        1,
+                        2,
+                        2
+                    ],
+                    "dtype": "float32"
+                },
+                "point_labels": {
+                    "shape": [
+                        1,
+                        2
+                    ],
+                    "dtype": "float32"
+                }
+            },
+            "outputs": {
+                "masks": {
+                    "shape": [
+                        1,
+                        256,
+                        256,
+                        1
+                    ],
+                    "dtype": "float32"
+                },
+                "scores": {
+                    "shape": [
+                        1,
+                        1
+                    ],
+                    "dtype": "float32"
+                }
+            }
+        }
+    },
+    "chipset_attributes": {
+        "aliases": [
+            "qualcomm-qcs9075",
+            "qcs9075",
+            "qualcomm-dragonwing-iq-9075"
+        ],
+        "marketing_name": "Qualcomm® QCS9075",
+        "world": "IoT",
+        "supports_fp16": true,
+        "htp_version": 73,
+        "soc_model": 77,
+        "reference_device": "Dragonwing IQ-9075 EVK",
+        "supports_weight_sharing": true,
+        "name": "qualcomm-qcs9075"
+    }
+}
