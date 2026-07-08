@@ -22,6 +22,19 @@ import onnxruntime as ort
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "models")
 
+# onnxruntime-qnn (>=1.24) ships the QNN EP as a *plugin* library that must be
+# registered before it appears in get_available_providers(). Older ORT had QNN
+# built in; newer ORT (1.27 here) requires this explicit registration.
+_QNN_READY = False
+try:
+    import onnxruntime_qnn  # Qualcomm QNN EP plugin + QAIRT runtime libs
+    if hasattr(ort, "register_execution_provider_library"):
+        ort.register_execution_provider_library(
+            "QNNExecutionProvider", onnxruntime_qnn.get_library_path())
+    _QNN_READY = "QNNExecutionProvider" in ort.get_available_providers()
+except Exception as e:  # noqa: BLE001
+    print(f"  [warn] QNN plugin not registered ({e}); will use CPU EP")
+
 # Each model dir holds the EPContext .onnx plus its model.bin (referenced by
 # relative name from inside the .onnx — keep them together, don't rename the .bin).
 DEF_YOLO = os.path.join(MODELS, "yolov8s_w8a16", "yolov8s_iq9075_w8a16_epctx.onnx")
@@ -36,15 +49,20 @@ SAM_SIZE = 1024
 
 
 def make_session(path: str, use_npu: bool = True) -> ort.InferenceSession:
-    providers: list = []
-    if use_npu:
-        providers.append(("QNNExecutionProvider", {
-            "backend_path": "libQnnHtp.so",
-            "htp_performance_mode": "burst",
-        }))
-    providers.append("CPUExecutionProvider")
     so = ort.SessionOptions()
-    sess = ort.InferenceSession(path, sess_options=so, providers=providers)
+    if use_npu and _QNN_READY:
+        # Plugin-EP selection API (ORT >= 1.22): attach the QNN device to the
+        # session with HTP as the backend and burst perf mode.
+        qnn_devs = [d for d in ort.get_ep_devices()
+                    if d.ep_name == "QNNExecutionProvider"]
+        so.add_provider_for_devices(qnn_devs, {
+            "backend_path": onnxruntime_qnn.get_qnn_htp_path(),
+            "htp_performance_mode": "burst",
+        })
+        sess = ort.InferenceSession(path, sess_options=so)
+    else:
+        sess = ort.InferenceSession(
+            path, sess_options=so, providers=["CPUExecutionProvider"])
     print(f"  {os.path.basename(path)} -> providers: {sess.get_providers()}")
     return sess
 
@@ -152,6 +170,19 @@ def main():
     enc = make_session(args.sam_enc, not args.cpu)
     dec = make_session(args.sam_dec, not args.cpu)
     enc_in = enc.get_inputs()[0].name
+
+    # The CPU-side pre/post-processing here (÷255 normalize, float NMS on logits)
+    # assumes float32 YOLO IO. If the model was compiled with --quantize_io the
+    # tensors are exposed as quantized uint8/uint16 and the QNN context binary holds
+    # the (scale, zero_point) needed to convert — those are NOT recoverable here.
+    if "float" not in yolo.get_inputs()[0].type:
+        raise SystemExit(
+            "YOLO model has quantized IO ({} in / {} out) but this script feeds/reads "
+            "float32.\nRecompile the YOLO model WITHOUT --quantize_io so it exposes "
+            "float32 IO (internal compute stays W8A16), matching the MobileSAM models:\n"
+            "  qai-hub ... compile --target_runtime precompiled_qnn_onnx  "
+            "(drop --quantize_io)".format(
+                yolo.get_inputs()[0].type, yolo.get_outputs()[0].type))
 
     imgs = (sorted(glob.glob(os.path.join(args.source, "*.jpg")) +
                    glob.glob(os.path.join(args.source, "*.png")))
