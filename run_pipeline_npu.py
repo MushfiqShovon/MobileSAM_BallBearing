@@ -28,6 +28,7 @@ MODELS = os.path.join(HERE, "models")
 _QNN_READY = False
 try:
     import onnxruntime_qnn  # Qualcomm QNN EP plugin + QAIRT runtime libs
+
     if hasattr(ort, "register_execution_provider_library"):
         ort.register_execution_provider_library(
             "QNNExecutionProvider", onnxruntime_qnn.get_library_path())
@@ -182,9 +183,7 @@ def main():
         raise SystemExit(
             "YOLO model has quantized IO ({} in / {} out) but this script feeds/reads "
             "float32.\nRecompile the YOLO model WITHOUT --quantize_io so it exposes "
-            "float32 IO (internal compute stays W8A16), matching the MobileSAM models:\n"
-            "  qai-hub ... compile --target_runtime precompiled_qnn_onnx  "
-            "(drop --quantize_io)".format(
+            "float32 IO, matching the MobileSAM models.".format(
                 yolo.get_inputs()[0].type, yolo.get_outputs()[0].type))
 
     imgs = (sorted(glob.glob(os.path.join(args.source, "*.jpg")) +
