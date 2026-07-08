@@ -37,7 +37,9 @@ except Exception as e:  # noqa: BLE001
 
 # Each model dir holds the EPContext .onnx plus its model.bin (referenced by
 # relative name from inside the .onnx — keep them together, don't rename the .bin).
-DEF_YOLO = os.path.join(MODELS, "yolov8s_w8a16", "yolov8s_iq9075_w8a16_epctx.onnx")
+# YOLO ships FP16 (not INT8): PTQ of the Ultralytics end-to-end graph collapses
+# class scores (mixed-range head); FP16 on HTP verified near-lossless on-device.
+DEF_YOLO = os.path.join(MODELS, "yolov8s_fp16", "yolov8s_iq9075_fp16_epctx.onnx")
 DEF_SAM_ENC = os.path.join(MODELS, "mobilesam", "encoder.onnx")
 DEF_SAM_DEC = os.path.join(MODELS, "mobilesam", "decoder.onnx")
 
@@ -102,11 +104,12 @@ def yolo_detect(sess, bgr, conf_thres=0.25, iou_thres=0.45):
     h, w = bgr.shape[:2]
     boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, w - 1)
     boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, h - 1)
-    # NMS (class-aware via coordinate offset)
-    offset = cls_ids[:, None] * 4096.0
-    idx = cv2.dnn.NMSBoxes(
-        (boxes + offset).tolist(), confs.tolist(), conf_thres, iou_thres
-    )
+    # NMS (class-aware via coordinate offset); cv2.dnn.NMSBoxes wants [x,y,w,h]
+    offset = cls_ids[:, None].astype(np.float32) * 4096.0
+    xywh = boxes.copy()
+    xywh[:, 2:] = boxes[:, 2:] - boxes[:, :2]        # xyxy -> xywh
+    xywh[:, :2] += offset
+    idx = cv2.dnn.NMSBoxes(xywh.tolist(), confs.tolist(), conf_thres, iou_thres)
     idx = np.array(idx).reshape(-1)
     return boxes[idx], cls_ids[idx], confs[idx]
 
